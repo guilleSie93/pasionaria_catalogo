@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/fcnuts/:path*", "destination": "https://fcnutsmarket.com.ar/:path*" },
+    { "source": "/((?!fcnuts/).*)", "destination": "/index.html" }
+  ]
+}
