@@ -2,6 +2,7 @@
 import { createRouter, createWebHistory } from 'vue-router';
 
 import Home from '../pages/Home.vue';
+import Porfolio from '../pages/Porfolio.vue';
 import Carrito from '../components/Carrito.vue';
 
 const routes = [
@@ -14,6 +15,11 @@ const routes = [
     path: '/carrito',
     name: 'carrito',
     component: Carrito
+  },
+  {
+    path: '/porfolio',
+    name: 'porfolio',
+    component: Porfolio
   }
 ];
 

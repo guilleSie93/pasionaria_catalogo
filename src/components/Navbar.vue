@@ -7,7 +7,7 @@
         </div>
         <div class="navbar-menu">
             <ul>
-                <li><RouterLink to="/">Productos</RouterLink></li>
+                <li><RouterLink to="/porfolio">Productos</RouterLink></li>
                 <li><a href="#contacto">Contacto</a></li>
                 <li><RouterLink to="/carrito" class="navbar-marketcart">Carrito</RouterLink></li>
             </ul>
