@@ -192,7 +192,9 @@ const route = useRoute();
 const router = useRouter();
 
 // API de FC Nuts Market. En desarrollo usá el proxy de Vite ('/fcnuts/api/catalogo').
-const API_URL = import.meta.env.VITE_CATALOGO_URL || '/fcnuts/api/catalogo';
+const API_URL =
+  import.meta.env.VITE_CATALOGO_URL ||
+  (import.meta.env.DEV ? '/fcnuts/api/catalogo' : '/catalogo.json');
 
 // Recargos sobre el precio de la API.
 const RECARGO_KILO_Y_UNIDAD = 1.4; // +40% (precio por kilo y por unidad)
