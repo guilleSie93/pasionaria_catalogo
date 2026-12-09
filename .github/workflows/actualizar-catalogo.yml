@@ -19,13 +19,17 @@ jobs:
           curl -fsS https://fcnutsmarket.com.ar/api/catalogo -o /tmp/catalogo.json
           python3 -m json.tool /tmp/catalogo.json > /dev/null
 
-      - name: Guardar si cambió
+      # Se guarda SIEMPRE la fecha de la corrida, haya o no cambios en los
+      # productos: es lo que muestra el sitio y sirve de control de que la
+      # Action corre. Si la descarga falla, este paso no se ejecuta y la fecha
+      # del sitio queda vieja.
+      - name: Guardar catálogo y fecha de actualización
         run: |
-          if ! cmp -s /tmp/catalogo.json public/catalogo.json; then
-            cp /tmp/catalogo.json public/catalogo.json
-            git config user.name "github-actions"
-            git config user.email "github-actions@users.noreply.github.com"
-            git add public/catalogo.json
-            git commit -m "Actualiza catálogo"
-            git push
-          fi
+          cp /tmp/catalogo.json public/catalogo.json
+          printf '{"actualizado":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > public/catalogo-meta.json
+
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add public/catalogo.json public/catalogo-meta.json
+          git commit -m "Actualiza catálogo ($(date -u +%Y-%m-%d))"
+          git push

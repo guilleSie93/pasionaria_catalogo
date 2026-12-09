@@ -135,7 +135,7 @@
                 <button class="product-porfolio_item-content_buy my-auto" @click="agregarAlCarrito(producto)">
                   Agregar al carrito
                 </button>
-              <v-number-input v-model="producto.cantidad" :min="0.5" :step="0.5" :precision="1" control-variant="split" label="Cantidad de kilos" :hide-input="false" inset variant="filled"  hide-details/>
+              <v-number-input width='200px' v-model="producto.cantidad" :min="0.5" :step="0.5" :precision="1" control-variant="split" label="Cantidad de kilos" :hide-input="false" inset variant="filled"  hide-details/>
             </div>            
           </template>
         </div>
@@ -163,6 +163,11 @@
       Ver más productos ({{ productosFiltrados.length - visibles }} restantes)
     </button>
   </div>
+
+  <!-- Fecha de la última actualización de precios (la escribe la GitHub Action) -->
+  <p v-if="fechaActualizacion" class="product-porfolio_updated">
+    Precios actualizados al {{ fechaActualizacion }}
+  </p>
   </div>
 </template>
 
@@ -436,9 +441,16 @@ const formatearPrecio = (valor) => {
   });
 };
 
+// Un producto sin precio es un producto sin stock (o con precio 0): entra en el
+// mapping, pero no se muestra en el catálogo.
+const tienePrecio = (producto) =>
+  producto.precios.some((precio) => precio !== '');
+
 // Filtra los productos por búsqueda y categoría.
 const productosFiltrados = computed(() => {
   return productos.value.filter((producto) => {
+    if (!tienePrecio(producto)) return false;
+
     const coincideBusqueda = claveCategoria(producto.nombre).includes(
       claveCategoria(busqueda.value || '')
     );
@@ -589,6 +601,42 @@ const cargarProductos = async () => {
   }
 };
 
+// ---------- Fecha de la última actualización (la escribe la GitHub Action) ----------
+const fechaActualizacion = ref('');
+
+// dd/mm/yyyy hh:mm en hora de Argentina, sin importar la zona del visitante.
+const formatearFechaHora = (iso) => {
+  const fecha = new Date(iso);
+
+  if (Number.isNaN(fecha.getTime())) return '';
+
+  const partes = new Intl.DateTimeFormat('es-AR', {
+    timeZone: 'America/Argentina/Buenos_Aires',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(fecha);
+
+  const parte = (tipo) => partes.find((p) => p.type === tipo)?.value;
+
+  return `${parte('day')}/${parte('month')}/${parte('year')} ${parte('hour')}:${parte('minute')}`;
+};
+
+const cargarFechaActualizacion = async () => {
+  try {
+    const respuesta = await fetch('/catalogo-meta.json', { cache: 'no-cache' });
+
+    if (!respuesta.ok) return;
+
+    fechaActualizacion.value = formatearFechaHora((await respuesta.json()).actualizado);
+  } catch {
+    // Sin archivo o sin red: la leyenda simplemente no se muestra.
+  }
+};
+
 // Guarda el carrito en localStorage.
 const guardarCarritoEnStorage = () => {
   localStorage.setItem('carrito', JSON.stringify(carrito.value));
@@ -692,7 +740,7 @@ const agregarProductoEjemplo = () => {
 // Carga los productos al montar el componente, aplica el filtro de
 // categoría si viene en la URL y, si es la primera visita, muestra el tour.
 onMounted(async () => {
-  await cargarProductos();
+  await Promise.all([cargarProductos(), cargarFechaActualizacion()]);
   aplicarCategoriaDesdeURL();
 
   // Productos listos: se corta el video y se muestra el catálogo completo.
@@ -718,7 +766,8 @@ onBeforeUnmount(() => {
 // Los componentes de Vuetify traen su propia fuente, por eso se la hacemos heredar.
 .product-porfolio,
 .product-porfolio_filters,
-.product-porfolio_more {
+.product-porfolio_more,
+.product-porfolio_updated {
   font-family: 'League Spartan', sans-serif;
 
   button {
@@ -857,6 +906,14 @@ onBeforeUnmount(() => {
     display: flex;
     justify-content: center;
     padding: 0.5rem 1rem 2.5rem;
+  }
+
+  &_updated {
+    margin: 0;
+    padding: 0 1rem 2rem;
+    text-align: center;
+    font-size: 0.85rem;
+    color: #6b7a45;
   }
 
   &_filters {
