@@ -17,15 +17,19 @@
   <div v-if="!cargandoInicial" class="product-porfolio_filters px-5 aparece">
     <div class="product-porfolio_filters-categories">
       <div class="product-porfolio_search">
-        <v-autocomplete
-          v-model="busqueda"
-          v-model:search="busqueda"
+        <v-combobox
+          ref="buscadorRef"
+          v-model="busquedaModel"
           label="Buscar Producto:"
           :items="nombresProductos"
           :custom-filter="filtrarSinTildes"
+          :menu-props="{ onClick: alElegirOpcion }"
+          autocomplete="off"
           clearable
           hide-no-data
+          hide-details
           variant="outlined"
+          @keydown.enter="cerrarTecladoMovil"
         >
           <template #prepend-inner>
             <svg class="search-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -33,7 +37,7 @@
               <line x1="21" y1="21" x2="16.65" y2="16.65" />
             </svg>
           </template>
-        </v-autocomplete>
+        </v-combobox>
       </div>
 
       <!-- Filtros de categoría: tarjetas cuadradas con imagen -->
@@ -42,8 +46,8 @@
           <button
             type="button"
             class="cat-tile"
-            :class="{ 'cat-tile--active': categoriaActiva === categoria }"
-            :aria-pressed="categoriaActiva === categoria"
+            :class="{ 'cat-tile--active': estaActiva(categoria) }"
+            :aria-pressed="estaActiva(categoria)"
             @click="setFilter(categoria)"
           >
             <!-- El marco hace de borde: con la clase activa se pinta el degradado -->
@@ -64,13 +68,49 @@
         </li>
       </ul>
     </div>
-    <v-chip v-if="categoriaActiva" color="#434300" @click="setFilter('')">
-      Ver todos
-    </v-chip>
+
+    <!-- Filtros activos: se quita uno con su X o todos juntos -->
+    <div v-if="hayFiltros" class="filtros-activos">
+      <span class="filtros-activos__titulo">Filtros:</span>
+
+      <v-chip
+        v-for="categoria in categoriasActivas"
+        :key="categoria"
+        color="#434300"
+        size="small"
+        closable
+        @click:close="quitarCategoria(categoria)"
+      >
+        {{ categoria }}
+      </v-chip>
+
+      <v-chip
+        v-if="textoBusqueda"
+        color="#434300"
+        size="small"
+        closable
+        @click:close="quitarBusqueda"
+      >
+        Búsqueda: {{ textoBusqueda }}
+      </v-chip>
+
+      <v-chip
+        color="#434300"
+        size="small"
+        variant="outlined"
+        @click="limpiarFiltros"
+      >
+        Quitar todos
+      </v-chip>
+    </div>
   </div>
 
   <!-- Grilla: se oculta mientras el loader está activo -->
-<div v-if="!mostrandoLoader" class="container aparece">
+<div v-if="!mostrandoLoader" class="container aparece" :class="{ 'con-carrito-flotante': carrito.length }">
+  <p v-if="!productosFiltrados.length" class="product-porfolio_empty">
+    No encontramos productos con esos filtros.
+  </p>
+
   <div class="product-porfolio">
     <div
       v-for="producto in productosVisibles"
@@ -169,6 +209,45 @@
     Precios actualizados al {{ fechaActualizacion }}
   </p>
   </div>
+
+  <!-- Carrito flotante: cuántos productos hay y acceso directo a finalizar la compra -->
+  <Transition name="carrito-flotante">
+    <div v-if="carrito.length && !mostrandoLoader" class="carrito-flotante">
+      <div v-if="previewAbierta" class="carrito-flotante__panel">
+        <ul class="carrito-flotante__lista">
+          <li v-for="item in carrito" :key="item.id">
+            <span class="carrito-flotante__nombre">{{ item.nombre }}</span>
+            <span class="carrito-flotante__cant">{{ textoCantidad(item) }}</span>
+          </li>
+        </ul>
+      </div>
+
+      <div class="carrito-flotante__barra">
+        <button
+          type="button"
+          class="carrito-flotante__resumen"
+          :aria-expanded="previewAbierta"
+          @click="previewAbierta = !previewAbierta"
+        >
+          <span class="carrito-flotante__icono">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="9" cy="21" r="1" />
+              <circle cx="20" cy="21" r="1" />
+              <path d="M1 1h4l2.7 13.4a2 2 0 0 0 2 1.6h9.7a2 2 0 0 0 2-1.6L23 6H6" />
+            </svg>
+            <span class="carrito-flotante__badge">{{ carrito.length }}</span>
+          </span>
+          <span class="carrito-flotante__texto">
+            {{ carrito.length === 1 ? '1 producto' : `${carrito.length} productos` }}
+          </span>
+        </button>
+
+        <button type="button" class="carrito-flotante__cta" @click="irAlCarrito">
+          Finalizar compra
+        </button>
+      </div>
+    </div>
+  </Transition>
 </template>
 
 <script setup>
@@ -212,7 +291,7 @@ const carrito = ref(
 );
 
 const busqueda = ref('');
-const categoriaActiva = ref('');
+const categoriasActivas = ref([]);   // varios filtros a la vez
 
 // Paginación: cantidad de productos visibles, sube de a POR_PAGINA.
 const POR_PAGINA = 24;
@@ -226,6 +305,16 @@ const TIEMPO_CONFIRMACION = 3000;
 const nombresProductos = computed(() =>
   productos.value.map((producto) => producto.nombre)
 );
+
+// El combobox puede devolver null (al borrar): el filtro siempre trabaja con texto.
+const busquedaModel = computed({
+  get: () => busqueda.value,
+  set: (valor) => {
+    busqueda.value = typeof valor === 'string' ? valor : '';
+  }
+});
+
+const textoBusqueda = computed(() => busqueda.value.trim());
 
 // Limpia comillas y barras invertidas sobrantes.
 const limpiarTexto = (valor) => {
@@ -455,10 +544,14 @@ const productosFiltrados = computed(() => {
       claveCategoria(busqueda.value || '')
     );
 
+    // Con varias categorías elegidas entra el producto que esté en cualquiera de ellas.
+    // (Para exigir que cumpla todas, cambiar "some" por "every" en la línea de abajo.)
     const coincideCategoria =
-      !categoriaActiva.value ||
-      producto.categorias.some(
-        (cat) => claveCategoria(cat) === claveCategoria(categoriaActiva.value)
+      !categoriasActivas.value.length ||
+      categoriasActivas.value.some((activa) =>
+        producto.categorias.some(
+          (cat) => claveCategoria(cat) === claveCategoria(activa)
+        )
       );
 
     return coincideBusqueda && coincideCategoria;
@@ -479,7 +572,7 @@ const verMas = () => {
 };
 
 // Al cambiar el filtro o la búsqueda, vuelve al tamaño inicial.
-watch([categoriaActiva, busqueda], () => {
+watch([categoriasActivas, busqueda], () => {
   visibles.value = POR_PAGINA;
 });
 
@@ -512,12 +605,62 @@ const conLoaderFiltro = async (cambio) => {
   if (token === tokenFiltro) cargandoFiltro.value = false;
 };
 
-// Selecciona o desactiva una categoría.
+const estaActiva = (categoria) =>
+  categoriasActivas.value.some(
+    (activa) => claveCategoria(activa) === claveCategoria(categoria)
+  );
+
+const hayFiltros = computed(
+  () => categoriasActivas.value.length > 0 || textoBusqueda.value !== ''
+);
+
+// Suma o quita una categoría de los filtros activos.
 const setFilter = (categoria) =>
   conLoaderFiltro(() => {
-    categoriaActiva.value =
-      categoriaActiva.value === categoria ? '' : categoria;
+    categoriasActivas.value = estaActiva(categoria)
+      ? categoriasActivas.value.filter(
+          (activa) => claveCategoria(activa) !== claveCategoria(categoria)
+        )
+      : [...categoriasActivas.value, categoria];
   });
+
+const quitarCategoria = (categoria) => setFilter(categoria);
+
+const quitarBusqueda = () => {
+  busqueda.value = '';
+};
+
+const limpiarFiltros = () =>
+  conLoaderFiltro(() => {
+    categoriasActivas.value = [];
+    busqueda.value = '';
+  });
+
+// ---------- Buscador en mobile ----------
+// Al terminar de buscar (Enter o elegir una opción) se baja el teclado.
+// Mientras se escribe no se toca nada, para que las opciones sigan visibles.
+const buscadorRef = ref(null);
+
+const esTactil = () =>
+  window.matchMedia?.('(pointer: coarse)').matches ?? false;
+
+const cerrarTecladoMovil = () => {
+  if (!esTactil()) return;
+
+  // Se espera un tick para que el combobox termine de seleccionar la opción.
+  setTimeout(() => {
+    buscadorRef.value?.$el?.querySelector('input')?.blur();
+  }, 0);
+};
+
+const alElegirOpcion = () => cerrarTecladoMovil();
+
+// El teclado de celular muestra "Buscar" en vez de "Enter".
+watch(buscadorRef, (componente) => {
+  componente?.$el
+    ?.querySelector('input')
+    ?.setAttribute('enterkeyhint', 'search');
+});
 
 // Si la URL trae ?categoria=..., activa ese filtro (por ejemplo, al venir
 // desde el slider de la home). Compara contra las categorías reales de la
@@ -531,7 +674,7 @@ const aplicarCategoriaDesdeURL = () => {
     (cat) => claveCategoria(cat) === claveCategoria(pedida)
   );
 
-  categoriaActiva.value = encontrada || '';
+  categoriasActivas.value = encontrada ? [encontrada] : [];
 };
 
 // Si ya estás en el catálogo y la URL cambia, vuelve a aplicar el filtro.
@@ -658,6 +801,9 @@ const mostrarConfirmacion = (id) => {
 // Agrega un producto al carrito.
 // Para productos por kilo, utiliza la cantidad seleccionada.
 const agregarAlCarrito = (producto) => {
+  // Se guarda el scroll por si algo externo (router, re-render) lo manda arriba.
+  const scrollAntes = window.scrollY;
+
   // Siempre múltiplo de 5 en las barritas, aunque se escriba otro número a mano.
   const cantidadAgregar = esPorKilo(producto)
     ? Math.max(0.5, Number(producto.cantidad) || 0.5)
@@ -683,6 +829,12 @@ const agregarAlCarrito = (producto) => {
 
   guardarCarritoEnStorage();
   mostrarConfirmacion(producto.id);
+
+  requestAnimationFrame(() => {
+    if (Math.abs(window.scrollY - scrollAntes) > 50) {
+      window.scrollTo({ top: scrollAntes });
+    }
+  });
 };
 
 // Elimina un producto del carrito.
@@ -724,6 +876,23 @@ watch(
   },
   { deep: true }
 );
+
+// ---------- Carrito flotante ----------
+const previewAbierta = ref(false);
+
+// Ruta de la página del carrito: se busca entre las rutas del router.
+const rutaCarrito = computed(() => {
+  const ruta = router
+    .getRoutes()
+    .find((r) => /carrito|cart/i.test(`${String(r.name ?? '')} ${r.path}`));
+
+  return ruta?.path || '/carrito';
+});
+
+const irAlCarrito = () => router.push(rutaCarrito.value);
+
+const textoCantidad = (item) =>
+  esPorKilo(item) ? `${item.cantidad} kg` : `${item.cantidad} un.`;
 
 // Tour de bienvenida: durante el paso "Agregar" suma al carrito
 // el primer producto visible, para que el carrito no quede vacío.
@@ -789,6 +958,163 @@ onBeforeUnmount(() => {
 .search-icon {
   color: #6b7a45;
   margin-right: 0.25rem;
+}
+
+// Filtros activos: chips a su tamaño, en fila y con salto de línea.
+.filtros-activos {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 0.5rem;
+
+  &__titulo {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: #6b7a45;
+  }
+}
+
+.product-porfolio_empty {
+  margin: 0;
+  padding: 2rem 1rem 0;
+  text-align: center;
+  font-family: 'League Spartan', sans-serif;
+  color: #6b7a45;
+}
+
+// Deja lugar al final para que el botón flotante no tape el último contenido.
+.con-carrito-flotante {
+  padding-bottom: 5rem;
+}
+
+// Carrito flotante (abajo a la derecha; en celular ocupa el ancho).
+.carrito-flotante {
+  position: fixed;
+  right: 1rem;
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  z-index: 1500;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+  width: min(360px, calc(100vw - 2rem));
+  font-family: 'League Spartan', sans-serif;
+
+  &__panel {
+    max-height: 40vh;
+    overflow-y: auto;
+    padding: 0.75rem 1rem;
+    background: #fff;
+    border-radius: 10px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+  }
+
+  &__lista {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+
+    li {
+      display: flex;
+      justify-content: space-between;
+      gap: 0.75rem;
+      font-size: 0.9rem;
+      color: #292900;
+    }
+  }
+
+  &__nombre {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__cant {
+    flex: 0 0 auto;
+    font-weight: 600;
+    color: #434300;
+  }
+
+  &__barra {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5rem 0.5rem 0.5rem 1rem;
+    background: #434300;
+    color: #fff;
+    border-radius: 999px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+  }
+
+  &__resumen {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0;
+    background: none;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  &__icono {
+    position: relative;
+    display: inline-flex;
+  }
+
+  &__badge {
+    position: absolute;
+    top: -8px;
+    right: -10px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #FAAE51;
+    color: #292900;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+  }
+
+  &__texto {
+    font-size: 0.9rem;
+  }
+
+  &__cta {
+    padding: 0.55rem 1rem;
+    border: 0;
+    border-radius: 999px;
+    background: #FAAE51;
+    color: #292900;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+
+    &:hover,
+    &:focus-visible {
+      background: #ffc176;
+    }
+  }
+}
+
+.carrito-flotante-enter-active,
+.carrito-flotante-leave-active {
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.carrito-flotante-enter-from,
+.carrito-flotante-leave-to {
+  opacity: 0;
+  transform: translateY(1rem);
 }
 
 // Loader. El contenedor ocupa toda la pantalla (así el footer no sube)
@@ -926,6 +1252,9 @@ onBeforeUnmount(() => {
       display: flex;
       flex-flow: row nowrap;
       gap: 1rem;
+      @media (min-width: 1025px) {
+        align-items: center;   // buscador centrado frente a las tarjetas de categoría
+      }
       @media (max-width: 1024px) {
         flex-flow: column nowrap;
       }
