@@ -69,9 +69,9 @@
       </ul>
     </div>
 
-    <!-- Filtros activos: se quita uno con su X o todos juntos -->
+    <!-- Filtro aplicado: se quita con su X o con "Ver todos" -->
     <div v-if="hayFiltros" class="filtros-activos">
-      <span class="filtros-activos__titulo">Filtros:</span>
+      <span class="filtros-activos__titulo">Filtrando por:</span>
 
       <v-chip
         v-for="categoria in categoriasActivas"
@@ -100,7 +100,7 @@
         variant="outlined"
         @click="limpiarFiltros"
       >
-        Quitar todos
+        Ver todos
       </v-chip>
     </div>
   </div>
@@ -237,9 +237,6 @@
             </svg>
             <span class="carrito-flotante__badge">{{ carrito.length }}</span>
           </span>
-          <span class="carrito-flotante__texto">
-            {{ carrito.length === 1 ? '1 producto' : `${carrito.length} productos` }}
-          </span>
         </button>
 
         <button type="button" class="carrito-flotante__cta" @click="irAlCarrito">
@@ -291,7 +288,7 @@ const carrito = ref(
 );
 
 const busqueda = ref('');
-const categoriasActivas = ref([]);   // varios filtros a la vez
+const categoriasActivas = ref([]);   // 0 o 1 categoría (se guarda como lista)
 
 // Paginación: cantidad de productos visibles, sube de a POR_PAGINA.
 const POR_PAGINA = 24;
@@ -544,8 +541,6 @@ const productosFiltrados = computed(() => {
       claveCategoria(busqueda.value || '')
     );
 
-    // Con varias categorías elegidas entra el producto que esté en cualquiera de ellas.
-    // (Para exigir que cumpla todas, cambiar "some" por "every" en la línea de abajo.)
     const coincideCategoria =
       !categoriasActivas.value.length ||
       categoriasActivas.value.some((activa) =>
@@ -614,14 +609,10 @@ const hayFiltros = computed(
   () => categoriasActivas.value.length > 0 || textoBusqueda.value !== ''
 );
 
-// Suma o quita una categoría de los filtros activos.
+// Aplica una categoría (reemplaza la anterior). Tocar la activa la quita.
 const setFilter = (categoria) =>
   conLoaderFiltro(() => {
-    categoriasActivas.value = estaActiva(categoria)
-      ? categoriasActivas.value.filter(
-          (activa) => claveCategoria(activa) !== claveCategoria(categoria)
-        )
-      : [...categoriasActivas.value, categoria];
+    categoriasActivas.value = estaActiva(categoria) ? [] : [categoria];
   });
 
 const quitarCategoria = (categoria) => setFilter(categoria);
