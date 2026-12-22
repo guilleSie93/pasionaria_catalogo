@@ -1,4 +1,3 @@
-
 <template>
   <main class="checkout">
     <header class="checkout-header">
@@ -137,7 +136,7 @@
           <div class="order-preview">
             <h3>Resumen del pedido</h3>
 
-            <p>Productos: {{ cantidadProductos }}</p>
+            <p>Productos: {{ carrito.length }}</p>
             <p>Forma de pago: {{ cliente.formaPago || 'Sin seleccionar' }}</p>
             <p>Total estimado: {{ totalFormateado }}</p>
           </div>
@@ -149,9 +148,9 @@
           <button
             type="submit"
             class="send-order-button"
-            :disabled="carrito.length === 0"
+            :disabled="carrito.length === 0 || enviando"
           >
-            Enviar pedido por WhatsApp
+            {{ enviando ? 'Enviando…' : 'Enviar pedido por WhatsApp' }}
           </button>
 
           <p class="whatsapp-note">
@@ -193,6 +192,7 @@ const cliente = ref({
 });
 
 const errorFormulario = ref('');
+const enviando = ref(false);
 
 const limpiarTexto = (valor) => {
   if (valor == null) return '';
@@ -329,13 +329,6 @@ const totalFormateado = computed(() =>
     : 'No disponible'
 );
 
-const cantidadProductos = computed(() =>
-  carrito.value.reduce(
-    (total, item) => total + Number(item.cantidad || 0),
-    0
-  )
-);
-
 // Persiste los cambios de cantidades y eliminaciones.
 watch(
   carrito,
@@ -347,7 +340,7 @@ watch(
 
 // Aumenta o disminuye la cantidad del producto.
 const modificarCantidad = (item, cambio) => {
-  const incremento = esPorKilo(item) ? 0.5 : 1;
+  const incremento = esPorKilo(item) ? 0.5 : esPorCincoUnidades(item) ? 5 : 1;
 
   const nuevaCantidad = Number(
     (Number(item.cantidad) + cambio * incremento).toFixed(2)
@@ -368,8 +361,48 @@ const eliminarDelCarrito = (id) => {
   );
 };
 
-// Prepara el mensaje con todos los datos y abre WhatsApp.
-const enviarPedido = () => {
+// Guarda el pedido en el servidor y devuelve su código (PAS-00001...).
+// Si falla, devuelve null: el pedido igual se envía por WhatsApp.
+const registrarPedido = async () => {
+  try {
+    const respuesta = await fetch('/api/pedidos', {
+      method: 'POST',
+      // Si el servidor no responde en 8 segundos, se sigue sin número de pedido.
+      signal: AbortSignal.timeout(8000),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        cliente: {
+          nombre: cliente.value.nombre.trim(),
+          telefono: cliente.value.telefono.trim(),
+          formaPago: cliente.value.formaPago
+        },
+        items: carrito.value.map((item) => ({
+          id: item.id,
+          nombre: item.nombre,
+          categoria: item.categoria,
+          presentacion: item.presentacion,
+          cantidad: Number(item.cantidad),
+          precioUnitario: obtenerNumeroPrecio(
+            item.precios?.[esPorKilo(item) ? 0 : esPorCincoUnidades(item) ? 3 : 2]
+          ),
+          subtotal: calcularSubtotal(item)
+        }))
+      })
+    });
+
+    if (!respuesta.ok) throw new Error(`Error ${respuesta.status}`);
+
+    return (await respuesta.json()).codigo || null;
+  } catch (error) {
+    console.error('No se pudo guardar el pedido:', error);
+    return null;
+  }
+};
+
+// Registra el pedido, prepara el mensaje con todos los datos y abre WhatsApp.
+const enviarPedido = async () => {
+  if (enviando.value) return;
+
   errorFormulario.value = '';
 
   if (carrito.value.length === 0) {
@@ -392,6 +425,14 @@ const enviarPedido = () => {
     return;
   }
 
+  enviando.value = true;
+
+  // La ventana se abre ahora, con el clic del usuario: si se abriera después de
+  // esperar al servidor, el navegador del celular la bloquearía.
+  const ventana = window.open('', '_blank');
+
+  const codigo = await registrarPedido();
+
   const lineasProductos = carrito.value.map((item, indice) => {
     const subtotal = calcularSubtotal(item);
     const unidad = esPorKilo(item) ? 'kg' : 'unidad(es)';
@@ -413,6 +454,7 @@ const enviarPedido = () => {
 
   const mensaje = [
     '¡Hola! Quiero realizar el siguiente pedido:',
+    ...(codigo ? [`PEDIDO N° ${codigo}`] : []),
     '',
     'DATOS DEL CLIENTE',
     `Nombre y apellido: ${cliente.value.nombre.trim()}`,
@@ -429,10 +471,19 @@ const enviarPedido = () => {
 
   const url = `https://wa.me/${WHATSAPP_NUMERO}?text=${encodeURIComponent(mensaje)}`;
 
-  window.open(url, '_blank', 'noopener,noreferrer');
   carrito.value = [];
   cliente.value = { nombre: '', telefono: '', formaPago: '' };
   errorFormulario.value = '';
+  enviando.value = false;
+
+  if (ventana) {
+    ventana.opener = null;
+    ventana.location.href = url;
+  } else {
+    // El navegador bloqueó la ventana: se abre WhatsApp en esta misma pestaña.
+    await nextTick();
+    window.location.href = url;
+  }
 };
 </script>
 

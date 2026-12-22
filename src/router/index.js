@@ -1,9 +1,9 @@
-
 import { createRouter, createWebHistory } from 'vue-router';
 
 import Home from '../pages/Home.vue';
 import Porfolio from '../pages/Porfolio.vue';
 import Carrito from '../components/Carrito.vue';
+import { rutasAdmin, protegerAdmin } from './admin-routes'; // nuevo
 
 const routes = [
   {
@@ -20,7 +20,8 @@ const routes = [
     path: '/porfolio',
     name: 'porfolio',
     component: Porfolio
-  }
+  },
+  ...rutasAdmin // nuevo
 ];
 
 const router = createRouter({
@@ -30,5 +31,7 @@ const router = createRouter({
     return { top: 0 };
   }
 });
+
+protegerAdmin(router); // nuevo
 
 export default router;

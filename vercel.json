@@ -1,8 +1,5 @@
 {
   "rewrites": [
-    {
-      "source": "/((?!catalogo\\.json|catalogo-meta\\.json).*)",
-      "destination": "/index.html"
-    }
+    { "source": "/((?!api/|fcnuts/|@|__)[^.]*)", "destination": "/index.html" }
   ]
 }
